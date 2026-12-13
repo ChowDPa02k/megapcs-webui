@@ -839,6 +839,11 @@
             </div>
           </section>
 
+          <section id="section-plugin" class="settings-section">
+            <h2>插件</h2>
+            <div class="settings-fields"><PluginSection /></div>
+          </section>
+
           <!-- 关于信息 -->
           <section id="section-about" class="settings-section">
             <h2>关于</h2>
@@ -984,6 +989,7 @@ import type { DownloadConflictStrategy } from '@/api/download'
 import { FilePickerModal } from '@/components/FilePicker'
 import AuthSettingsSection from '@/components/settings/AuthSettingsSection.vue'
 import AccountManagementSection from '@/components/settings/AccountManagementSection.vue'
+import PluginSection from '@/components/settings/PluginSection.vue'
 import NotificationSettingsSection from '@/components/settings/NotificationSettingsSection.vue'
 import BudgetPanel from '@/views/settings/BudgetPanel.vue'
 import ExcludeRuleHelp from '@/components/ExcludeRuleHelp.vue'
@@ -1189,6 +1195,7 @@ const navItems = [
   { id: 'section-backup', label: '自动备份', icon: Folder },
   { id: 'section-proxy', label: '网络代理', icon: Connection },
   { id: 'section-notification', label: '消息通知', icon: Bell },
+  { id: 'section-plugin', label: '插件', icon: Connection },
   { id: 'section-about', label: '关于', icon: InfoFilled },
 ]
 

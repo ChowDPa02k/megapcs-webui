@@ -22,6 +22,24 @@ services:
       retries: 5
       start_period: 30s
 
+  helper:
+    image: baidupcs-rust-helper:local
+    build: ./helper
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+    volumes_from:
+      - backend
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      TZ: Asia/Shanghai
+      HELPER_PORT: ${HELPER_PORT:-18889}
+    expose:
+      - "${HELPER_PORT:-18889}"
+
   frontend:
     build:
       context: .
@@ -37,6 +55,7 @@ services:
         condition: service_healthy
         restart: true
     environment:
+      HELPER_URL: ${HELPER_URL:-http://helper:${HELPER_PORT:-18889}}
       BACKEND_URL: http://backend:18888
     ports:
       - "${FRONTEND_BIND:-0.0.0.0}:${FRONTEND_PORT:-4888}:80"

@@ -21,6 +21,7 @@
           </el-breadcrumb-item>
         </el-breadcrumb>
         <SelectionBar v-if="!isMobile" :count="selectedFiles.length" @clear="fileTableRef?.clearSelection()">
+          <el-button v-if="canRename" :disabled="!allowed(selectedFiles)" @click="renameDialog?.open(selectedFiles)">重命名</el-button>
           <el-button
               type="danger"
               :loading="batchDeleting"
@@ -63,6 +64,7 @@
           v-loading="loading"
           :data="tableRows"
           style="width: 100%"
+          @row-contextmenu="context"
           @row-click="handleRowClick"
           @selection-change="handleSelectionChange"
           @sort-change="handleSortChange"
@@ -159,6 +161,7 @@
         <el-button class="mobile-batch-bar__clear" text size="small" @click="clearMobileSelection">取消</el-button>
       </div>
       <div class="mobile-batch-bar__actions">
+        <el-button v-if="canRename" :disabled="!allowed(selectedFiles)" @click="renameDialog?.open(selectedFiles)">重命名</el-button>
         <el-button
             class="mobile-batch-bar__delete"
             size="small"
@@ -168,6 +171,14 @@
         >删除</el-button>
       </div>
     </div>
+    <ArchiveDrawer v-if="canArchive" ref="drawer" @refresh="refreshFileList" />
+    <template v-if="canRename">
+      <FileContextMenu v-model="menu.visible" :x="menu.x" :y="menu.y"
+        :items="[{ key: 'rename', label: menu.rows.length > 1 || menu.rows[0]?.entryType === 'directory' ? '批量重命名' : '重命名',
+                   disabled: !allowed(menu.rows), disabledReason: '所选文件缺少下载记录' }]"
+        @select="renameDialog?.open(menu.rows)" />
+      <RenameDialog ref="renameDialog" @refresh="refreshFileList" />
+    </template>
   </div>
 </template>
 
@@ -176,7 +187,11 @@ import type { TableInstance } from 'element-plus'
 import ParentDirectoryLink, { parentRow } from '@/components/ParentDirectoryLink.vue'
 import SelectionBar from '@/components/SelectionBar.vue'
 import PageToolbar from '@/components/PageToolbar.vue'
-import { ref, onMounted, computed } from 'vue'
+import FileContextMenu from '@/components/FileContextMenu.vue'
+import ArchiveDrawer from '@/components/local/ArchiveDrawer.vue'
+import RenameDialog from '@/components/local/RenameDialog.vue'
+import { helper, plugin } from '@/api/helper'
+import { ref, onMounted, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listLocalFiles, deleteLocalFiles, type FileEntry, type SortField, type SortOrder } from '@/api/localFiles'
 import { formatFileSize, formatTime } from '@/api/filesystem'
@@ -296,10 +311,63 @@ function goUp() {
   if (depth) navigateToDir(depth === 1 ? rootPath.value : getPathUpTo(depth - 2))
 }
 
+const canArchive = computed(() => plugin.enabled && plugin.archive)
+const canRename = computed(() => plugin.enabled && plugin.rename)
+const drawer = ref<InstanceType<typeof ArchiveDrawer>>()
+const renameDialog = ref<InstanceType<typeof RenameDialog>>()
+const eligible = ref<Record<string, boolean>>({})
+const menu = ref({ visible: false, x: 0, y: 0, rows: [] as FileEntry[] })
+
+watch([fileList, canArchive, canRename], async ([files, archive, rename], _, cleanup) => {
+  eligible.value = {}
+  menu.value.visible = false
+  if ((!archive && !rename) || !files.length) return
+  let current = true
+  cleanup(() => { current = false })
+  try {
+    const result = await helper('eligible', { paths: files.map(f => f.path) })
+    if (current) eligible.value = result.files || {}
+  } catch {
+    // Ordinary file operations remain available when helper is offline.
+  }
+})
+
+// Only walk a directory after it is selected or targeted by the context menu.
+const verifiedDirectories = ref(new Set<string>())
+watch([selectedFiles, () => menu.value.visible ? menu.value.rows : null, canRename, fileList], async (_, __, cleanup) => {
+  verifiedDirectories.value = new Set()
+  if (!canRename.value) return
+  const targets = [...selectedFiles.value, ...(menu.value.visible ? menu.value.rows : [])]
+  const paths = new Set(targets.filter(row => row.entryType === 'directory').map(row => row.path))
+  let current = true
+  cleanup(() => { current = false })
+  if (!paths.size) return
+  try {
+    await helper('plan', { paths: [...paths] })
+    if (current) verifiedDirectories.value = paths
+  } catch {
+    // Keep mixed and unverified selections disabled.
+  }
+})
+
+function allowed(rows: FileEntry[]) {
+  return rows.length > 0 && rows.every(row => row.entryType === 'directory'
+    ? verifiedDirectories.value.has(row.path)
+    : row.path in eligible.value)
+}
+
+function context(row: FileEntry | typeof parentRow, _: unknown, event: MouseEvent) {
+  if (!canRename.value || !isSelectable(row)) return
+  event.preventDefault()
+  menu.value = { visible: true, x: event.clientX, y: event.clientY, rows: isFileSelected(row) ? [...selectedFiles.value] : [row] }
+}
+
 function handleRowClick(row: FileEntry | typeof parentRow) {
   if (!isSelectable(row)) return goUp()
   if (row.entryType === 'directory') {
     navigateToDir(row.path)
+  } else if (canArchive.value && eligible.value[row.path]) {
+    drawer.value?.open(row)
   }
 }
 
@@ -307,7 +375,7 @@ const fileTableRef = ref<TableInstance>()
 
 function getRowClassName({ row }: { row: FileEntry | typeof parentRow }) {
   if (!isSelectable(row)) return 'parent-row'
-  return [row.entryType === 'directory' && 'directory-row', isFileSelected(row) && 'is-drive-selected'].filter(Boolean).join(' ')
+  return [(row.entryType === 'directory' || (canArchive.value && eligible.value[row.path])) && 'directory-row', isFileSelected(row) && 'is-drive-selected'].filter(Boolean).join(' ')
 }
 
 function handleSelectionChange(selection: FileEntry[]) {

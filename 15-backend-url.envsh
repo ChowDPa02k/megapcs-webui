@@ -6,3 +6,10 @@ if ! printf '%s\n' "$BACKEND_URL" | grep -Eq '^https?://([[:alnum:]_.-]+|\[[[:xd
     echo 'BACKEND_URL must be an HTTP(S) origin without a path' >&2
     exit 1
 fi
+
+: "${HELPER_URL:=http://127.0.0.1:18889}"
+export HELPER_URL="${HELPER_URL%/}"
+if ! printf '%s\n' "$HELPER_URL" | grep -Eq '^https?://([[:alnum:]_.-]+|\[[[:xdigit:]:]+\])(:[0-9]+)?$'; then
+    echo 'HELPER_URL must be an HTTP(S) origin without a path' >&2
+    exit 1
+fi

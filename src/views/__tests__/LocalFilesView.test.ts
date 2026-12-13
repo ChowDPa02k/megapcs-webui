@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
 import ElementPlus, { ElMessageBox } from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as pluginApi from '@/api/helper'
 import LocalFilesView from '../LocalFilesView.vue'
 
 const responsive = vi.hoisted(() => ({ isMobile: true }))
@@ -194,6 +195,30 @@ describe('LocalFilesView 移动端多选', () => {
     expect(wrapper.find('.mobile-batch-bar').exists()).toBe(false)
 
     wrapper.unmount()
+  })
+
+  it('仅预览获准的压缩包，混合选择禁用重命名', async () => {
+    const api = vi.spyOn(pluginApi, 'helper')
+      .mockResolvedValueOnce({ files: { [movie.path]: true } })
+      .mockResolvedValueOnce({ entries: ['dir/item.txt'] })
+    pluginApi.plugin.enabled = true
+    const wrapper = await mountView()
+    try {
+      await clickCardCheckbox(wrapper, movie.name)
+      const rename = () => wrapper.findAll('button').find(b => b.text() === '重命名')!
+      expect(rename().attributes('disabled')).toBeUndefined()
+      await clickCardCheckbox(wrapper, doc.name)
+      expect(rename().attributes('disabled')).toBeDefined()
+      await cardByName(wrapper, doc.name).trigger('click')
+      expect(api).toHaveBeenCalledTimes(1)
+      await cardByName(wrapper, movie.name).trigger('click')
+      await flushPromises()
+      expect(api).toHaveBeenLastCalledWith('preview', { paths: [movie.path], password: '' })
+    } finally {
+      wrapper.unmount()
+      api.mockRestore()
+      pluginApi.plugin.enabled = false
+    }
   })
 
   it('桌面端不渲染卡片勾选和吸底栏', async () => {

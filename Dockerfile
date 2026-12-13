@@ -10,7 +10,7 @@ COPY . .
 RUN npm run build
 
 FROM ${NGINX_IMAGE}
-ENV NGINX_ENVSUBST_FILTER=^BACKEND_URL$
+ENV NGINX_ENVSUBST_FILTER="^(BACKEND_URL|HELPER_URL)$"
 COPY 15-backend-url.envsh /docker-entrypoint.d/
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html

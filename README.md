@@ -27,6 +27,24 @@ services:
       retries: 5
       start_period: 30s
 
+  helper:
+    image: baidupcs-rust-helper:local
+    build: https://github.com/ChowDPa02k/megapcs-webui.git#main:helper
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+    volumes_from:
+      - backend
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      TZ: Asia/Shanghai
+      HELPER_PORT: ${HELPER_PORT:-18889}
+    expose:
+      - "${HELPER_PORT:-18889}"
+
   frontend:
     build:
       context: https://github.com/ChowDPa02k/megapcs-webui.git#main
@@ -42,7 +60,28 @@ services:
         condition: service_healthy
         restart: true
     environment:
+      HELPER_URL: ${HELPER_URL:-http://helper:${HELPER_PORT:-18889}}
       BACKEND_URL: http://backend:18888
     ports:
       - "${FRONTEND_BIND:-0.0.0.0}:${FRONTEND_PORT:-4888}:80"
 ```
+
+## 启用本地文件插件
+
+在仓库根目录运行 `docker compose up -d --build`。打开「设置 → 插件」，启用插件并确认页面显示已连接和版本号。可以分别关闭「本地解压」和「文件重命名」。这些开关只控制当前浏览器的界面，插件总开关默认关闭。
+
+- helper 通过 Docker 套接字查找同一 Compose 项目的 `backend` 容器，随后切换到后端的非 root UID 和 GID。请确认该用户可以写入 `/app/downloads` 和 `/app/logs`。日志名为 `helper.YYYY-MM-DD-HHMMSS.log`。
+- helper 默认在容器内监听 `18889`。修改 `HELPER_PORT` 后，示例中的 WebUI 会同步调整 `HELPER_URL`。单独部署 WebUI 时，请将 `HELPER_URL` 设为 WebUI 容器可以访问的地址，例如 `http://helper:18889`。
+- Docker 套接字允许访问宿主机的 Docker API。只读挂载仍允许发送 API 请求。请仅在可信环境中部署，开启后端访问认证，并将 helper 端口留在容器网络内。停用插件服务时可移除 helper 服务和 `HELPER_URL`。
+
+### 解压和重命名
+
+在「本地文件」中点击压缩包即可预览文件树。支持 7z、RAR、ZIP、tar、gzip、bzip2、cpio、xz、Zstandard 和 LZ4。分卷文件请点击首卷（例如 `.7z.001`、`.part1.rar`）或分卷 ZIP 的 `.zip` 文件。如果压缩包加密了文件名，先输入密码再预览。解压时可选择当前目录或新建一层子目录。子目录名限 1 至 80 个文字、数字、下划线或连字符。目标已存在时操作会中止。
+
+helper 直接向选定目录写入文件。预览和解压按顺序读取分卷，不生成合卷文件，也不在临时目录中展开压缩包。请为解压后的文件预留足够的目标磁盘空间。断电、磁盘写满或手动停止容器后，目标目录可能留有不完整的文件，重试前请先检查。加密包会先做完整性测试，再解压写入。
+
+解码工具和库随 helper 镜像安装，宿主机无需安装解压软件。7-Zip、rapidgzip、lbzip2、xz 和 pzstd 默认按容器可用的 CPU 核数启用并行解码，最多使用 8 个解码线程。实际并行度取决于压缩算法和分块方式。例如，单块 xz 和普通单帧 Zstandard 文件仍可能串行解码。
+
+右键点击文件可重命名。多选或选择目录后，批量重命名会递归处理文件，保留目录名。检查新文件名后再确认。批量匹配使用 [qBittorrent 的 MultiRename](public/powerrename/rename-files.js)，许可见 [COPYING](public/powerrename/COPYING)。
+
+helper 只处理下载目录内有已完成下载记录的普通文件。删除记录后无法继续操作。上游的下载列表最多补查 500 条已完成的历史记录，未返回的旧记录也无法使用。重命名后，上游仍保留原路径。新路径需要有对应的下载记录才能再次操作。解压和重命名前还会核对大小。当前上游未返回文件摘要，无法识别同路径、同大小的内容替换。

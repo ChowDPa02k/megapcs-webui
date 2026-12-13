@@ -8,7 +8,7 @@ import vueParser from 'vue-eslint-parser'
 // ESLint v9 flat config。Vue3 + TypeScript（<script setup>）。
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', 'coverage/**', '*.config.js', '*.config.ts'],
+    ignores: ['public/powerrename/rename-files.js', 'dist/**', 'node_modules/**', 'coverage/**', '*.config.js', '*.config.ts'],
   },
   js.configs.recommended,
   ...vue.configs['flat/essential'],
