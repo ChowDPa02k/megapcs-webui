@@ -258,3 +258,35 @@ class Operations(unittest.TestCase):
         token = self.post("delete-check", path).json["token"]
         self.assertEqual(self.post("delete", path, token=token).status_code, 200)
         self.assertFalse(path.exists())
+
+    def test_preview_is_bounded_but_extraction_is_complete(self):
+        import tarfile
+        for name in ("large.zip", "large.tar.gz"):
+            path = self.root / name
+            if name.endswith(".zip"):
+                with zipfile.ZipFile(path, "w") as output:
+                    for i in range(501):
+                        output.writestr(f"item{i}", b"")
+            else:
+                with tarfile.open(path, "w:gz") as output:
+                    for i in range(501):
+                        output.addfile(tarfile.TarInfo(f"item{i}"))
+            self.record(path)
+            preview = self.post("preview", path).json
+            self.assertTrue(preview["truncated"])
+            self.assertEqual(len(preview["entries"]), 500)
+            folder = name.replace(".", "_")
+            self.assertEqual(self.post("extract", path, folder=folder).json["count"], 501)
+            self.assertTrue((self.root / folder / "item500").exists())
+
+    def test_eligible_scans_once_and_checks_all_parts(self):
+        paths = [self.root / f"{i}.zip" for i in range(50)]
+        for path in paths:
+            path.touch()
+            self.record(path)
+        (self.root / "1.z01").touch()
+        with patch("os.scandir", wraps=os.scandir) as scan:
+            files = self.post("eligible", *paths).json["files"]
+            self.assertEqual(scan.call_count, 1)
+            self.assertFalse(files[str(paths[1])])
+            self.assertTrue(files[str(paths[2])])

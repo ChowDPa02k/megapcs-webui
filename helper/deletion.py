@@ -60,16 +60,19 @@ def plan(db, root, paths, tasks, verify):
     result = {}
     active_ids = {task["id"] for task in tasks.values()}
 
-    def visit(path):
+    def visit(path, depth=0):
+        require(depth <= 100 and len(result) < 10000)
         require(path != root and path.is_relative_to(root) and path.resolve(strict=True) == path)
         if path in result:
             return
         info = path.lstat()
         if stat.S_ISDIR(info.st_mode):
-            children = sorted(path.iterdir())
-            require(children)  # Empty directories have no file provenance.
-            for child in children:
-                visit(child)
+            found = False
+            with os.scandir(path) as children:
+                for child in children:
+                    found = True
+                    visit(Path(child.path), depth + 1)
+            require(found)  # Empty directories have no file provenance.
         else:
             require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
             row = db.execute("SELECT identity, source FROM outputs WHERE path = ?", (str(path),)).fetchone()
@@ -111,7 +114,7 @@ def remove(root, path, snapshot, directory):
 def deletion(root, paths, tasks, verify, token=None):
     with receipts() as db:
         items = plan(db, root, paths, tasks, verify)
-        snapshot = hashlib.sha256(repr(list(items.items())).encode()).hexdigest()
+        snapshot = hashlib.sha256(repr(sorted(items.items())).encode()).hexdigest()
         if verify is None:
             return {"token": snapshot}
         require(token == snapshot)

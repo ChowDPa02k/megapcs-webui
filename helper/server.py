@@ -83,16 +83,24 @@ def checked(path, root, tasks, verify=False):
 
 def expand(paths, root, tasks, verify=False):
     files = set()
-    for path in paths:
+    visited = set()
+
+    def visit(path, depth):
+        if path in visited:
+            return
+        require(depth <= 100 and len(visited) < 10000, "所选目录超过 100 层或 10000 项")
+        visited.add(path)
         require(path.is_relative_to(root) and path != root and path.resolve(strict=True) == path)
         if path.is_dir():
-            children = list(path.iterdir())
-            if children:
-                files.update(expand(children, root, tasks, verify))
+            with os.scandir(path) as children:
+                for child in children:
+                    visit(Path(child.path), depth + 1)
         else:
             checked(path, root, tasks, verify)
             files.add(path)
-        require(len(files) <= 10000, "一次最多处理 10000 个文件")
+
+    for path in paths:
+        visit(path, 0)
     return files
 
 
@@ -122,6 +130,7 @@ def execute(action, body):
         return {"version": "0.2.0"}
     root, tasks = records()
     require(isinstance(body, dict) and isinstance(body.get("paths"), list), "无效的文件列表")
+    require(len(body["paths"]) <= (500 if action == "eligible" else 10000), "所选文件过多")
     paths = [Path(p) for p in body["paths"]]
     require(paths)
     if action in ("delete-check", "delete"):
@@ -132,12 +141,13 @@ def execute(action, body):
         return deletion.deletion(root, paths, tasks, verify, body.get("token"))
     if action == "eligible":
         result = {}
+        index = {}
         for path in paths:
             try:
                 checked(path, root, tasks)
                 result[str(path)] = False
                 if is_archive(path):
-                    for part in volumes(path):
+                    for part in volumes(path, index):
                         checked(part, root, tasks)
                     result[str(path)] = True
             except (OSError, ValueError, RuntimeError):
@@ -162,7 +172,12 @@ def execute(action, body):
                            lambda output, entries: deletion.record_extraction(db, output, entries))
     require(action in ("plan", "rename"))
     files = expand(paths, root, tasks, action == "rename")
-    require(files and all(any(p == q or q in p.parents for p in files) for q in paths),
+    missing = set(paths) - files
+    for path in files:
+        if not missing:
+            break
+        missing.difference_update(path.parents)
+    require(files and not missing,
             "所选目录中没有可重命名的文件")
     if action == "plan":
         return {"paths": sorted(map(str, files))}

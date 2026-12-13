@@ -52,6 +52,10 @@
       </div>
     </PageToolbar>
 
+    <el-pagination v-if="paged" class="local-pages" small :disabled="loading"
+        :layout="isMobile ? 'prev, pager, next' : 'total, prev, pager, next, jumper'"
+        :pager-count="5" :page-size="pageSize" :total="total" :current-page="currentPage + 1"
+        @current-change="changePage" />
     <!-- 文件列表 -->
     <div
         class="file-list"
@@ -143,7 +147,7 @@
         <el-icon class="is-loading"><Loading /></el-icon>
         <span>加载中...</span>
       </div>
-      <div v-else-if="!hasMore && fileList.length > 0" class="no-more">
+      <div v-else-if="!paged && !hasMore && fileList.length > 0" class="no-more">
         没有更多了
       </div>
 
@@ -211,6 +215,10 @@ const tableRows = computed(() => [parentRow, ...fileList.value])
 const isSelectable = (row: FileEntry | typeof parentRow): row is FileEntry => row !== parentRow
 const currentPath = ref('')
 const rootPath = ref('')
+const pageSize = 100
+const total = ref(0)
+const paged = computed(() => total.value > 500)
+let requestId = 0
 const currentPage = ref(0)
 const hasMore = ref(true)
 // 排序状态（服务端排序：name/size/updated_at + 升降序）
@@ -239,24 +247,26 @@ function getPathUpTo(index: number): string {
   return root + separator + parts.join(separator)
 }
 
-async function loadFiles(path: string, append: boolean = false) {
+async function loadFiles(path: string, append = false, page = 0) {
+  const id = ++requestId
   if (append) {
     loadingMore.value = true
   } else {
     loading.value = true
-    currentPage.value = 0
-    hasMore.value = true
+    loadingMore.value = false
   }
 
   try {
-    const page = append ? currentPage.value : 0
-    const data = await listLocalFiles(path, page, 100, sortField.value, sortOrder.value)
+    const data = await listLocalFiles(path, page, pageSize, sortField.value, sortOrder.value)
+    if (id !== requestId) return
+    total.value = data.total
+    const rows = data.entries.slice(0, pageSize)
 
-    if (append) {
-      fileList.value = [...fileList.value, ...data.entries]
+    if (append && !paged.value) {
+      fileList.value = [...fileList.value, ...rows]
     } else {
       if (fileListRef.value) fileListRef.value.scrollTop = 0
-      fileList.value = data.entries
+      fileList.value = rows
       currentPath.value = data.currentPath
       if (!rootPath.value) {
         rootPath.value = data.currentPath
@@ -268,10 +278,12 @@ async function loadFiles(path: string, append: boolean = false) {
     hasMore.value = data.hasMore
     currentPage.value = data.page
   } catch (error: any) {
-    ElMessage.error(error.message || '加载本地文件列表失败')
+    if (id === requestId) ElMessage.error(error.message || '加载本地文件列表失败')
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (id === requestId) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
@@ -288,10 +300,13 @@ function handleSortChange({ prop, order }: { prop: string; order: 'ascending' | 
   loadFiles(currentPath.value)
 }
 
+function changePage(page: number) {
+  if (!loading.value && page !== currentPage.value + 1) loadFiles(currentPath.value, false, page - 1)
+}
+
 async function loadNextPage() {
-  if (loadingMore.value || !hasMore.value) return
-  currentPage.value++
-  await loadFiles(currentPath.value, true)
+  if (loading.value || paged.value || loadingMore.value || !hasMore.value || fileList.value.length >= 500) return
+  await loadFiles(currentPath.value, true, currentPage.value + 1)
 }
 
 function handleScroll(event: Event) {
@@ -480,6 +495,7 @@ export { Folder, Document, Refresh, HomeFilled, Loading, Delete } from '@element
 </script>
 
 <style scoped lang="scss">
+.local-pages { justify-content: center; padding: 8px 0; flex-shrink: 0; }
 .files-container {
   width: 100%;
   height: 100%;

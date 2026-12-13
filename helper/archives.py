@@ -2,8 +2,9 @@ import os
 import re
 import shutil
 import subprocess
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager, suppress
 from pathlib import Path
+from threading import Timer
 
 import libarchive
 
@@ -29,24 +30,106 @@ def is_archive(path):
     return bool(re.search(rf"\.({FORMATS})(?:\.0+1)?$", name))
 
 
-def volumes(path):
-    name = path.name
-    numbered = re.search(r"\.(0+1)$", name)
-    rar = re.search(r"\.part(0*1)\.rar$", name, re.I)
-    if numbered or rar:
-        match = numbered or rar
-        pattern = re.escape(name[:match.start(1)]) + r"(\d+)" + re.escape(name[match.end(1):])
-        first = 1
+def volume_key(name):
+    stem, _, ext = name.lower().rpartition(".")
+    if ext.isdecimal():
+        return ("numeric", stem), int(ext), 1
+    if ext == "rar":
+        base, sep, number = stem.rpartition(".part")
+        if sep and number.isdecimal():
+            return ("part", base), int(number), 1
+    if ext.startswith(("z", "r")) and ext[1:].isdecimal():
+        return (ext[0], stem), int(ext[1:]), int(ext[0] == "z")
+    return None
+
+
+def volumes(path, cache=None):
+    key = volume_key(path.name)
+    if key:
+        group, _, first = key
     elif path.suffix.lower() in (".rar", ".zip"):
-        pattern = re.escape(path.stem) + (r"\.r(\d+)" if path.suffix.lower() == ".rar" else r"\.z(\d+)")
-        first = 0 if path.suffix.lower() == ".rar" else 1
+        group, first = (path.suffix[1].lower(), path.stem.lower()), int(path.suffix.lower() == ".zip")
     else:
         return [path]
-    parts = sorted((int(m[1]), p) for p in path.parent.iterdir()
-                   if (m := re.fullmatch(pattern, p.name, re.I)))
-    if [i for i, p in parts] != list(range(first, first + len(parts))):
+    if cache is None:
+        cache = {}
+    if path.parent not in cache:
+        # Cache only candidate volumes, never every sibling or a partial index.
+        cache[path.parent] = None
+        groups = {}
+        count = 0
+        with os.scandir(path.parent) as siblings:
+            for index, entry in enumerate(siblings):
+                if index >= 250000:
+                    raise ValueError("目录过大，无法核对分卷")
+                candidate = volume_key(entry.name)
+                if candidate:
+                    count += 1
+                    if count > 20000:
+                        raise ValueError("分卷候选文件过多")
+                    groups.setdefault(candidate[0], []).append((candidate[1], entry.name))
+        cache[path.parent] = groups
+    groups = cache[path.parent]
+    if groups is None:
+        raise ValueError("分卷索引不可用")
+    parts = sorted(groups.get(group, ()))
+    if any(i != expected for expected, (i, _) in enumerate(parts, first)):
         raise ValueError("分卷不连续")
-    return [path] + [p for i, p in parts if p != path]
+    return [path] + [path.parent / name for _, name in parts if name != path.name]
+
+
+class PreviewLimit(Exception):
+    pass
+
+
+class Entries(list):
+    def __init__(self, preview):
+        super().__init__()
+        self.preview = preview
+        self.remaining = 128 * 1024 if preview else 16 * 1024 * 1024
+
+    def append(self, item):
+        self.remaining -= len(item.encode())
+        if self.preview and (len(self) >= 500 or self.remaining < 0):
+            raise PreviewLimit(self)
+        if len(self) >= 50000 or self.remaining < 0:
+            raise ValueError("压缩包超过 50000 个条目或路径总长度超限")
+        super().append(item)
+
+
+def listing(command, password, preview):
+    # Stop the child as soon as the caller has enough entries.
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as process:
+        timer = Timer(30 if preview else 300, process.kill)
+        timer.start()
+        try:
+            # Small unencrypted archives may finish before the password is written.
+            with suppress(BrokenPipeError), process.stdin:
+                if password:
+                    process.stdin.write((password + "\n").encode())
+            fields = {}
+            remaining = 64 * 1024 * 1024
+            while line := process.stdout.readline(65537):
+                remaining -= len(line)
+                if len(line) > 65536 or remaining < 0:
+                    raise ValueError("压缩包清单过大")
+                if not line.strip():
+                    if fields:
+                        yield fields
+                        fields = {}
+                elif b" = " in line:
+                    key, value = line.rstrip(b"\r\n").split(b" = ", 1)
+                    if key in (b"Path", b"Folder", b"Attributes", b"Encrypted", b"Symbolic Link", b"Hard Link", b"Copy Link"):
+                        fields[key.decode()] = value.decode()
+            if fields:
+                yield fields
+            if process.wait():
+                raise ValueError("无法读取压缩包，请检查密码、分卷和文件完整性")
+        finally:
+            timer.cancel()
+            if process.poll() is None:
+                process.kill()
 
 
 def safe_name(name):
@@ -59,7 +142,7 @@ def safe_name(name):
 
 
 @contextmanager
-def decoded(parts, codec):
+def decoded(parts, codec, preview=None):
     # Pipes impose backpressure. Even a multi-volume tar never needs a joined file.
     with ExitStack() as stack:
         processes = []
@@ -77,6 +160,26 @@ def decoded(parts, codec):
                 processes.append(decoder)
                 stream.close()
                 stream = decoder.stdout
+            if preview is not None and processes:
+                # Stop even when the first tar member is huge or the decoder stalls.
+                timer_expired = False
+
+                def stop():
+                    nonlocal timer_expired
+                    timer_expired = True
+                    for child in processes:
+                        if child.poll() is None:
+                            child.kill()
+
+                timer = Timer(30, stop)
+                timer.start()
+                try:
+                    yield stream
+                finally:
+                    timer.cancel()
+                    if timer_expired:
+                        raise PreviewLimit(preview)
+                return
             yield stream
             # tar may end before the compressor trailer. Drain and check the checksum.
             while stream.read(1024 * 1024):
@@ -107,8 +210,8 @@ def write_stream(parts, codec, container, name, output, created):
                 shutil.copyfileobj(src, dst, 1024 * 1024)
         return [str(target)]
 
-    entries = []
-    with decoded(parts, codec) as src, libarchive.stream_reader(
+    entries = Entries(output is None)
+    with decoded(parts, codec, entries if not output else None) as src, libarchive.stream_reader(
             src, format_name=container, filter_name="none", block_size=256 * 1024) as reader:
         for entry in reader:
             if entry.linkpath or not (entry.isfile or entry.isdir):
@@ -141,7 +244,6 @@ def seven_zip(path, name, password, output):
     if name != path:
         kind += ".split"
 
-
     def invoke(*args):
         try:
             result = subprocess.run(["7zz", "-t" + kind, *args, "-mmt=" + THREADS, "--", path],
@@ -153,26 +255,27 @@ def seven_zip(path, name, password, output):
             raise ValueError("无法读取压缩包，请检查密码、分卷和文件完整性")
         return result.stdout.decode("utf8")
 
-    entries = []
+    entries = Entries(output is None)
     roots = set()
     encrypted = False
-    for block in invoke("l", "-slt", "-ba").split("\n\n"):
-        fields = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
-        if "Path" not in fields:
-            continue
-        encrypted |= fields.get("Encrypted") == "+"
-        attributes = fields.get("Attributes", "")
-        if (fields.get("Symbolic Link") or fields.get("Hard Link") or fields.get("Copy Link")
-                or re.search(r"(^|\s)[lbcpst][rwx-]{9}", attributes)):
-            raise ValueError("不允许解压链接或特殊文件")
-        relative = safe_name(fields["Path"])
-        if not relative.parts:
-            continue
-        if len(entries) >= 50000:
-            raise ValueError("压缩包超过 50000 个条目")
-        roots.add(relative.parts[0])
-        folder = fields.get("Folder") == "+" or attributes.startswith("D")
-        entries.append(str(relative) + ("/" if folder else ""))
+    command = ["7zz", "-t" + kind, "l", "-slt", "-ba", "-mmt=" + THREADS, "--", path]
+    with closing(listing(command, password, output is None)) as records:
+        for fields in records:
+            if "Path" not in fields:
+                continue
+            encrypted |= fields.get("Encrypted") == "+"
+            attributes = fields.get("Attributes", "")
+            if (fields.get("Symbolic Link") or fields.get("Hard Link") or fields.get("Copy Link")
+                    or re.search(r"(^|\s)[lbcpst][rwx-]{9}", attributes)):
+                raise ValueError("不允许解压链接或特殊文件")
+            relative = safe_name(fields["Path"])
+            if not relative.parts:
+                continue
+            if len(entries) >= 50000:
+                raise ValueError("压缩包超过 50000 个条目")
+            roots.add(relative.parts[0])
+            folder = fields.get("Folder") == "+" or attributes.startswith("D")
+            entries.append(str(relative) + ("/" if folder else ""))
     if output:
         if any(os.path.lexists(output / root) for root in roots):
             raise ValueError("目标已存在")
@@ -213,6 +316,8 @@ def archive(path, password, extracting, folder, validate, record=None):
             record(output, entries)
         completed = True
         return {"count": len(entries)} if extracting else {"entries": entries}
+    except PreviewLimit as limit:
+        return {"entries": limit.args[0], "truncated": True}
     except libarchive.ArchiveError:
         raise ValueError("无法读取压缩包，请检查格式和分卷")
     except FileExistsError:

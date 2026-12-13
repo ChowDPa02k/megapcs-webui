@@ -17,7 +17,7 @@
         <el-input-number v-model="options.fileEnumerationStart" :min="0" :precision="0" />
       </div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
-      <el-table :data="files" max-height="300" size="small">
+      <el-table :data="files.slice((page - 1) * 50, page * 50)" max-height="300" size="small">
         <el-table-column label="原文件名" show-overflow-tooltip>
           <template #default="{ row }"><span :title="row">{{ row.split('/').pop() }}</span></template>
         </el-table-column>
@@ -25,6 +25,8 @@
           <template #default="{ row }">{{ names[row] }}</template>
         </el-table-column>
       </el-table>
+      <el-pagination v-if="files.length > 50" v-model:current-page="page" small
+        :total="files.length" :page-size="50" :pager-count="5" layout="total, prev, pager, next" />
     </template>
     <el-input v-else v-model="single" aria-label="新文件名" @keyup.enter="save" />
     <template #footer>
@@ -44,6 +46,7 @@ import type { FileEntry } from '@/api/localFiles'
 const emit = defineEmits(['refresh'])
 const visible = ref(false)
 const batch = ref(false)
+const page = ref(1)
 const busy = ref(false)
 const search = ref('')
 const replacement = ref('')
@@ -102,6 +105,8 @@ defineExpose({
     const selection = rows.map(row => row.path)
     try {
       const result = await helper('plan', { paths: selection })
+      if (result.paths.length > 10000) throw new Error('批量重命名最多支持 10000 项')
+      page.value = 1
       paths = selection
       files.value = result.paths
       single.value = rows[0].name

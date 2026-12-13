@@ -16,7 +16,7 @@ interface Results {
   'delete-check': { token: string }
   delete: { deleted_count: number, failed_paths: string[] }
   plan: { paths: string[] }
-  preview: { entries: string[] }
+  preview: { entries: string[], truncated?: boolean }
   rename: { count: number }
   extract: { count: number }
 }

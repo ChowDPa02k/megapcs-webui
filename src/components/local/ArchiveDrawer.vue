@@ -10,12 +10,13 @@
         <el-input v-model="password" type="password" show-password placeholder="输入密码后重试" @keyup.enter="preview" />
         <el-button text type="primary" @click="preview">重新预览</el-button>
       </template>
-      <el-tree v-else :data="tree" empty-text="没有文件" :default-expand-all="false">
+      <p v-if="truncated">仅显示部分内容。解压最多支持 50,000 个条目。</p>
+      <el-tree-v2 v-if="!error" :data="tree" :height="treeHeight" empty-text="没有文件">
         <template #default="{ data }">
           <el-icon><Folder v-if="data.directory" /><Document v-else /></el-icon>
           <span :title="data.label">{{ data.label }}</span>
         </template>
-      </el-tree>
+      </el-tree-v2>
     </div>
     <template #footer>
       <el-button class="extract" type="primary" :disabled="loading || !!error" @click="dialog = true">解压</el-button>
@@ -42,12 +43,12 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { ElMessage } from 'element-plus'
 import { formatFileSize, type FileEntry } from '@/api/filesystem'
 import { helper } from '@/api/helper'
 
-type Node = { label: string, directory: boolean, children: Node[] }
+type Node = { id: number, label: string, directory: boolean, children: Node[] }
 const emit = defineEmits(['refresh'])
 const visible = ref(false)
 const dialog = ref(false)
@@ -55,7 +56,9 @@ const nested = ref(true)
 const folder = ref('')
 const valid = computed(() => /^[\p{L}\p{N}_-]{1,80}$/u.test(folder.value))
 const file = ref<FileEntry>()
-const tree = ref<Node[]>([])
+const tree = shallowRef<Node[]>([])
+const treeHeight = Math.max(150, Math.min(window.innerHeight - 370, 600))
+const truncated = ref(false)
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -66,13 +69,22 @@ function buildTree(entries: string[]) {
   const roots: Node[] = []
   const nodes = new Map<string, Node>()
   for (const entry of entries) {
+    if (nodes.size >= 1000 || entry.length > 4096) {
+      truncated.value = true
+      break
+    }
+    const labels = entry.split('/').filter(Boolean)
+    if (labels.length > 100 || nodes.size + labels.length > 1000) {
+      truncated.value = true
+      break
+    }
     let children = roots
     let key = ''
-    for (const label of entry.split('/').filter(Boolean)) {
+    for (const label of labels) {
       key += label
       let node = nodes.get(key)
       if (!node) {
-        node = { label, children: [], directory: key !== entry }
+        node = { id: nodes.size + 1, label, children: [], directory: key !== entry }
         nodes.set(key, node)
         children.push(node)
       }
@@ -86,6 +98,7 @@ function buildTree(entries: string[]) {
 function reset() {
   generation++
   password.value = error.value = ''
+  truncated.value = false
   tree.value = []
   file.value = undefined
 }
@@ -96,7 +109,8 @@ async function preview() {
   try {
     const result = await helper('preview', { paths: [file.value?.path], password: password.value })
     if (id !== generation) return
-    tree.value = buildTree(result.entries)
+    truncated.value = !!result.truncated || result.entries.length > 500
+    tree.value = buildTree(result.entries.slice(0, 500))
     error.value = ''
   } catch (e) {
     if (id === generation) error.value = (e as Error).message
@@ -134,7 +148,6 @@ defineExpose({
 strong, p { overflow-wrap: anywhere; }
 p { color: var(--el-text-color-secondary); }
 .contents { min-height: 100px; overflow: auto; }
-.contents span { margin-left: 6px; }
-.el-tree { min-width: max-content; }
+.contents span { margin-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .extract { width: 100%; }
 </style>
