@@ -165,6 +165,8 @@ function indeterminate(status?: string) {
 </script>
 
 <style lang="scss">
+@use './task-rows';
+
 // 子文件和任务行使用同一套列宽与响应式断点，包含页面通过插槽传入的内容。
 .transfer-task-list {
   width: 100%;
@@ -173,14 +175,8 @@ function indeterminate(status?: string) {
   flex-direction: column;
   background: var(--el-bg-color);
   .rapid { flex: none; font-size: 12px; color: var(--status-color); }
+  @include task-rows.layout;
   .task-container {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    // 展开行时保持可用列宽和滚动位置，不让浏览器重新锚定后面的行。
-    scrollbar-gutter: stable;
-    overflow-anchor: none;
-    overscroll-behavior: contain;
     container-type: inline-size;
   }
 
@@ -217,22 +213,7 @@ function indeterminate(status?: string) {
     &[data-status="encrypting"], &[data-status="checking_rapid"], &[data-status="scanning"], &[data-status="decrypting"] { --status-color: #096ba3; }
     &[data-status="failed"] { --status-color: var(--el-color-primary); }
   }
-  .task-row {
-    &:hover, &:focus-within { background: var(--drive-table-hover); }
-    &.task-highlighted, &.is-selected {
-      background: var(--drive-sidebar);
-      box-shadow: inset 3px 0 var(--el-color-primary);
-    }
-  }
-
-  .task-row.is-selected > .task-details { grid-template-rows: 1fr; }
-  .task-row.is-selected .folder-chevron { transform: none; }
   .task-details {
-    display: grid;
-    grid-template-rows: 0fr;
-    transition: grid-template-rows 220ms ease;
-
-    > div { min-height: 0; overflow: hidden; }
     dl {
       display: grid;
       grid-template-columns: max-content minmax(0, 1fr);
@@ -280,10 +261,6 @@ function indeterminate(status?: string) {
     display: flex;
     align-items: center;
     gap: 9px;
-  }
-  .folder-chevron {
-    transform: rotate(-90deg);
-    transition: transform 220ms ease;
   }
   .file-icon { color: var(--drive-table-header-text); }
   .filename {

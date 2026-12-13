@@ -1,0 +1,32 @@
+@mixin layout {
+  .task-container {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    // 展开行时保持可用列宽和滚动位置，不让浏览器重新锚定后面的行。
+    scrollbar-gutter: stable;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+  }
+  .task-row {
+    &:hover, &:focus-within { background: var(--drive-table-hover); }
+    &.task-highlighted, &.is-selected {
+      background: var(--drive-sidebar);
+      box-shadow: inset 3px 0 var(--el-color-primary);
+    }
+  }
+
+  .task-row.is-selected > .task-details { grid-template-rows: 1fr; }
+  .task-row.is-selected .folder-chevron { transform: none; }
+  .task-details {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 220ms ease;
+
+    > div { min-height: 0; overflow: hidden; }
+  }
+  .folder-chevron {
+    transform: rotate(-90deg);
+    transition: transform 220ms ease;
+  }
+}

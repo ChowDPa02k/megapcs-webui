@@ -75,7 +75,7 @@
     </PageToolbar>
 
     <!-- 转存任务列表 -->
-    <div class="task-container">
+    <div class="task-container" @click.self="selectedTaskId = null" @keydown.esc="selectedTaskId = null">
       <el-empty
           v-if="!loading && displayedTasks.length === 0"
           :description="ownerFilter === null ? '暂无转存任务' : '当前过滤条件下暂无转存任务'"
@@ -87,113 +87,115 @@
         </el-button>
       </el-empty>
 
-      <div v-else class="task-list">
+      <div v-else class="task-list" @click.self="selectedTaskId = null">
         <article
             v-for="task in displayedTasks"
             :key="task.id"
             :data-task-id="task.id"
             class="task-row"
-            :class="{ 'task-highlighted': highlightIds.has(task.id) }"
+            :class="{ 'task-highlighted': highlightIds.has(task.id), 'is-selected': expanded(task) }"
         >
-          <!-- 任务信息 -->
-          <div class="task-header">
-            <div class="task-info">
-              <div class="task-title">
-                <el-icon :size="20" class="share-icon"><Share /></el-icon>
-                <el-tooltip :content="task.share_url" placement="top" :show-after="500">
-                  <span class="share-url">
+          <div class="task-summary" :class="{ expandable: task.file_list.length }" @click="toggleTask(task)">
+            <!-- 任务信息 -->
+            <div class="task-header">
+              <div class="task-info">
+                <div class="task-title">
+                  <el-icon v-if="task.file_list.length" class="folder-chevron" aria-hidden="true"><ArrowDown /></el-icon>
+                  <el-icon :size="20" class="share-icon"><Share /></el-icon>
+                  <button v-if="task.file_list.length" type="button" class="share-url" :title="task.share_url"
+                          :aria-expanded="expanded(task)" :aria-controls="`transfer-details-${task.id}`">
                     {{ getTaskDisplayName(task) }}
-                  </span>
-                </el-tooltip>
-                <el-tag v-if="task.is_share_direct_download" type="success" size="small">
-                  直下
-                </el-tag>
-                <el-tag :type="getTransferStatusType(task.status)" size="small">
-                  {{ getTransferStatusText(task.status) }}
-                </el-tag>
-                <!-- 多账号 chip -->
-                <AccountBadge :owner-uid="task.owner_uid" size="small" class="task-account-badge" />
+                  </button>
+                  <span v-else class="share-url" :title="task.share_url">{{ getTaskDisplayName(task) }}</span>
+                  <el-tag v-if="task.is_share_direct_download" type="success" size="small">
+                    直下
+                  </el-tag>
+                  <el-tag :type="getTransferStatusType(task.status)" size="small">
+                    {{ getTransferStatusText(task.status) }}
+                  </el-tag>
+                  <!-- 多账号 chip -->
+                  <AccountBadge :owner-uid="task.owner_uid" size="small" class="task-account-badge" />
+                </div>
+                <div class="task-path">
+                  <span class="path-label">保存到:</span>
+                  {{ task.save_path }}
+                </div>
               </div>
-              <div class="task-path">
-                <span class="path-label">保存到:</span>
-                {{ task.save_path }}
-              </div>
-            </div>
 
-            <!-- 操作按钮 -->
-            <RowActionMenu label="转存任务操作">
-              <el-dropdown-item
-                  v-if="!isTerminalStatus(task.status)"
-                  class="destructive-action"
-                  @click="handleCancel(task)"
-              >
-                <el-icon><CircleClose /></el-icon>
-                取消
-              </el-dropdown-item>
-              <el-dropdown-item
-                  class="destructive-action"
-                  @click="handleDelete(task)"
-              >
-                <el-icon><Delete /></el-icon>
-                删除
-              </el-dropdown-item>
-            </RowActionMenu>
-          </div>
-
-          <!-- 进度条 -->
-          <div class="task-progress" v-if="task.total_count > 0">
-            <el-progress
-                :percentage="calculateTransferProgress(task)"
-                :status="getProgressStatus(task.status)"
-                :stroke-width="8"
-            >
-              <template #default="{ percentage }">
-                <span class="progress-text">{{ percentage.toFixed(1) }}%</span>
-              </template>
-            </el-progress>
-          </div>
-
-          <!-- 任务统计 -->
-          <div class="task-stats">
-            <div class="stat-item" v-if="task.total_count > 0">
-              <span class="stat-label">进度:</span>
-              <span class="stat-value">{{ task.transferred_count }}/{{ task.total_count }} 个文件</span>
-            </div>
-            <div class="stat-item" v-if="task.auto_download">
-              <span class="stat-label">自动下载:</span>
-              <span class="stat-value">
-                <el-tag type="success" size="small">已开启</el-tag>
-              </span>
-            </div>
-            <div class="stat-item" v-if="task.download_task_ids.length > 0">
-              <span class="stat-label">下载任务:</span>
-              <span class="stat-value">
-                {{ task.download_task_ids.length }} 个
-                <el-button
-                    size="small"
-                    type="primary"
-                    link
-                    @click="goToDownloadTasks(task.download_task_ids)"
-                    style="margin-left: 8px"
+              <!-- 操作按钮 -->
+              <RowActionMenu label="转存任务操作">
+                <el-dropdown-item
+                    v-if="!isTerminalStatus(task.status)"
+                    class="destructive-action"
+                    @click="handleCancel(task)"
                 >
-                  <el-icon><Document /></el-icon>
-                  查看下载
-                </el-button>
-              </span>
+                  <el-icon><CircleClose /></el-icon>
+                  取消
+                </el-dropdown-item>
+                <el-dropdown-item
+                    class="destructive-action"
+                    @click="handleDelete(task)"
+                >
+                  <el-icon><Delete /></el-icon>
+                  删除
+                </el-dropdown-item>
+              </RowActionMenu>
             </div>
-            <div class="stat-item">
-              <span class="stat-label">创建时间:</span>
-              <span class="stat-value">{{ formatTransferTime(task.created_at) }}</span>
+
+            <!-- 进度条 -->
+            <div class="task-progress" v-if="task.total_count > 0">
+              <el-progress
+                  :percentage="calculateTransferProgress(task)"
+                  :status="getProgressStatus(task.status)"
+                  :stroke-width="8"
+              >
+                <template #default="{ percentage }">
+                  <span class="progress-text">{{ percentage.toFixed(1) }}%</span>
+                </template>
+              </el-progress>
             </div>
-            <div class="stat-item" v-if="task.error">
-              <span class="stat-label error">错误:</span>
-              <span class="stat-value error">{{ task.error }}</span>
+
+            <!-- 任务统计 -->
+            <div class="task-stats">
+              <div class="stat-item" v-if="task.total_count > 0">
+                <span class="stat-label">进度:</span>
+                <span class="stat-value">{{ task.transferred_count }}/{{ task.total_count }} 个文件</span>
+              </div>
+              <div class="stat-item" v-if="task.auto_download">
+                <span class="stat-label">自动下载:</span>
+                <span class="stat-value">
+                  <el-tag type="success" size="small">已开启</el-tag>
+                </span>
+              </div>
+              <div class="stat-item" v-if="task.download_task_ids.length > 0">
+                <span class="stat-label">下载任务:</span>
+                <span class="stat-value">
+                  {{ task.download_task_ids.length }} 个
+                  <el-button
+                      size="small"
+                      type="primary"
+                      link
+                      @click.stop="goToDownloadTasks(task.download_task_ids)"
+                      style="margin-left: 8px"
+                  >
+                    <el-icon><Document /></el-icon>
+                    查看下载
+                  </el-button>
+                </span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-label">创建时间:</span>
+                <span class="stat-value">{{ formatTransferTime(task.created_at) }}</span>
+              </div>
+              <div class="stat-item" v-if="task.error">
+                <span class="stat-label error">错误:</span>
+                <span class="stat-value error">{{ task.error }}</span>
+              </div>
             </div>
           </div>
-
-          <!-- 文件列表（可展开） -->
-          <el-collapse v-if="task.file_list.length > 0" class="file-collapse">
-            <el-collapse-item :title="`文件列表 (${task.file_list.length} 个)`" name="files">
+          <div v-if="task.file_list.length" :id="`transfer-details-${task.id}`"
+               class="task-details" :aria-hidden="!expanded(task)" :inert="!expanded(task)">
+            <div>
               <div class="file-list">
                 <div
                     v-for="file in task.file_list"
@@ -210,8 +212,8 @@
                   </span>
                 </div>
               </div>
-            </el-collapse-item>
-          </el-collapse>
+            </div>
+          </div>
         </article>
       </div>
     </div>
@@ -244,6 +246,7 @@ import {
   Document,
   Download,
   MoreFilled,
+  ArrowDown,
 } from '@element-plus/icons-vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useIsMobile } from '@/utils/responsive'
@@ -283,6 +286,13 @@ const highlightIds = ref<Set<string>>(new Set())
 // 状态
 const loading = ref(false)
 const tasks = ref<TransferTask[]>([])
+const selectedTaskId = ref<string | null>(null)
+const expanded = (task: TransferTask) => task.file_list.length > 0 && selectedTaskId.value === task.id
+
+function toggleTask(task: TransferTask) {
+  if (task.file_list.length) selectedTaskId.value = expanded(task) ? null : task.id
+}
+
 const showTransferDialog = ref(false)
 const showShareDirectDialog = ref(false)
 
@@ -687,29 +697,34 @@ onUnmounted(() => {
 </script>
 
 <style scoped lang="scss">
+@use '@/components/transfer/task-rows';
+
 .transfers-container {
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--el-bg-color);
-}
-
-
-.task-container {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
+  @include task-rows.layout;
 }
 
 .task-row {
-  padding: 16px var(--drive-page-inset);
   border-bottom: 1px solid var(--drive-divider);
-  &:hover, &:focus-within { background: var(--drive-table-hover); }
-  &.task-highlighted {
-    background: var(--drive-sidebar);
-    box-shadow: inset 3px 0 var(--el-color-primary);
-  }
+}
+
+.task-summary {
+  padding: 16px var(--drive-page-inset);
+  &.expandable { cursor: pointer; }
+  &.expandable .task-path { padding-left: 54px; }
+}
+
+button.share-url {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .task-header {
@@ -730,7 +745,7 @@ onUnmounted(() => {
   gap: 10px;
   margin-bottom: 8px;
 
-  .share-icon {
+  .folder-chevron, .share-icon {
     flex-shrink: 0;
     color: var(--drive-table-header-text);
   }
@@ -742,7 +757,6 @@ onUnmounted(() => {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    cursor: pointer;
 
     &:hover {
       color: var(--drive-table-header-text);
@@ -753,6 +767,7 @@ onUnmounted(() => {
 .task-path {
   font-size: 12px;
   color: #999;
+  overflow-wrap: anywhere;
   padding-left: 30px;
 
   .path-label {
@@ -801,18 +816,10 @@ onUnmounted(() => {
   }
 }
 
-.file-collapse {
-  margin-top: 15px;
-  border-top: 1px solid #ebeef5;
-  padding-top: 10px;
-
-  :deep(.el-collapse-item__header) {
-    font-size: 13px;
-    color: #666;
-  }
-}
-
 .file-list {
+  margin: 0 var(--drive-page-inset) 12px;
+  border-top: 1px solid var(--drive-divider);
+  overscroll-behavior: contain;
   max-height: 200px;
   overflow-y: auto;
 }
@@ -863,7 +870,7 @@ onUnmounted(() => {
     }
   }
 
-  .task-path {
+  .task-summary .task-path {
     padding-left: 0;
   }
 
@@ -874,12 +881,5 @@ onUnmounted(() => {
       font-size: 12px;
     }
   }
-
-  .file-collapse {
-    :deep(.el-collapse-item__header) {
-      font-size: 12px;
-    }
-  }
 }
-
 </style>
