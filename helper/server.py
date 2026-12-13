@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import socket
+import sqlite3
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +14,7 @@ import requests
 from flask import Flask, request
 from waitress import serve
 
+import deletion
 from archives import archive, is_archive, volumes
 
 app = Flask(__name__, static_folder=None)
@@ -117,11 +119,17 @@ def publish(moves):
 def execute(action, body):
     if action == "status":
         records()
-        return {"version": "0.1.0"}
+        return {"version": "0.2.0"}
     root, tasks = records()
     require(isinstance(body, dict) and isinstance(body.get("paths"), list), "无效的文件列表")
     paths = [Path(p) for p in body["paths"]]
     require(paths)
+    if action in ("delete-check", "delete"):
+        verify = None
+        if action == "delete":
+            def verify(path):
+                checked(path, root, tasks, True)
+        return deletion.deletion(root, paths, tasks, verify, body.get("token"))
     if action == "eligible":
         result = {}
         for path in paths:
@@ -144,8 +152,14 @@ def execute(action, body):
                 "子目录名只能包含文字、数字、下划线和连字符")
         require(is_archive(path))
         checked(path, root, tasks)
-        return archive(path, body.get("password", ""), extracting, folder,
-                       lambda p: checked(p, root, tasks, extracting))
+        def validate(part):
+            checked(part, root, tasks, extracting)
+
+        if not extracting:
+            return archive(path, body.get("password", ""), False, folder, validate)
+        with deletion.receipts() as db:
+            return archive(path, body.get("password", ""), True, folder, validate,
+                           lambda output, entries: deletion.record_extraction(db, output, entries))
     require(action in ("plan", "rename"))
     files = expand(paths, root, tasks, action == "rename")
     require(files and all(any(p == q or q in p.parents for p in files) for q in paths),
@@ -163,7 +177,11 @@ def execute(action, body):
                 and not re.search(r'[/\\\x00-\x1f<>:"|?*]', name)
                 and len(name.encode()) <= 255, "文件名无效")
         moves[path] = path.with_name(name)
-    publish(moves)
+    with deletion.receipts() as db:
+        trusted = {src: dst for src, dst in moves.items()
+                   if deletion.unchanged_download(src.stat(), tasks[src])}
+        publish(moves)
+        deletion.record_renames(db, trusted, tasks)
     return {"count": len(moves)}
 
 
@@ -172,7 +190,7 @@ def handle(action):
     if not request.is_json:
         return {"error": "需要 JSON 请求"}, 415
     try:
-        if action in ("extract", "rename"):
+        if action in ("extract", "rename", "delete"):
             with lock:
                 result = execute(action, request.get_json())
         else:
@@ -184,7 +202,7 @@ def handle(action):
     except ValueError as error:
         logging.warning("%s rejected", action)
         return {"error": str(error)}, 400
-    except (OSError, TypeError, KeyError, RuntimeError):
+    except (sqlite3.Error, OSError, TypeError, KeyError, RuntimeError):
         logging.warning("%s failed", action)
         return {"error": "文件不可用，请检查路径、权限和剩余空间"}, 400
 

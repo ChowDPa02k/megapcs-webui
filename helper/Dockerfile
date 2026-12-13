@@ -27,7 +27,7 @@ PY
 SH
 RUN for tool in 7zz rapidgzip lbzip2 xz pzstd lz4; do command -v "$tool" || exit 1; done
 WORKDIR /opt/helper
-COPY server.py archives.py ./
+COPY server.py archives.py deletion.py ./
 ENV HELPER_PORT=18889
 EXPOSE 18889
 CMD ["python", "server.py"]

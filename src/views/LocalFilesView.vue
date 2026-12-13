@@ -25,6 +25,8 @@
           <el-button
               type="danger"
               :loading="batchDeleting"
+              :disabled="!deletionToken"
+              :title="deletionHint"
               @click="handleBatchDelete"
           >
             <el-icon><Delete /></el-icon>
@@ -167,6 +169,8 @@
             size="small"
             type="danger"
             :loading="batchDeleting"
+            :disabled="!deletionToken"
+            :title="deletionHint"
             @click="handleBatchDelete"
         >删除</el-button>
       </div>
@@ -193,7 +197,7 @@ import RenameDialog from '@/components/local/RenameDialog.vue'
 import { helper, plugin } from '@/api/helper'
 import { ref, onMounted, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { listLocalFiles, deleteLocalFiles, type FileEntry, type SortField, type SortOrder } from '@/api/localFiles'
+import { listLocalFiles, checkLocalDeletion, deleteLocalFiles, type FileEntry, type SortField, type SortOrder } from '@/api/localFiles'
 import { formatFileSize, formatTime } from '@/api/filesystem'
 import { useIsMobile } from '@/utils/responsive'
 
@@ -403,8 +407,29 @@ function clearMobileSelection() {
   selectedFiles.value = []
 }
 
+const deletionToken = ref('')
+const deletionHint = ref('')
+watch(selectedFiles, async (rows, _, cleanup) => {
+  deletionToken.value = ''
+  deletionHint.value = ''
+  if (!rows.length) return
+  let current = true
+  cleanup(() => { current = false })
+  deletionHint.value = '正在核对文件来源'
+  try {
+    const token = await checkLocalDeletion(rows.map(row => row.path))
+    if (current) {
+      deletionToken.value = token
+      deletionHint.value = token ? '' : '无法验证文件来源'
+    }
+  } catch (e) {
+    if (current) deletionHint.value = (e as Error).message
+  }
+}, { flush: 'sync' })
+
 async function handleBatchDelete() {
-  if (selectedFiles.value.length === 0) return
+  const token = deletionToken.value
+  if (!token || selectedFiles.value.length === 0) return
   const count = selectedFiles.value.length
   const paths = selectedFiles.value.map(f => f.path)
   try {
@@ -420,7 +445,7 @@ async function handleBatchDelete() {
             instance.confirmButtonLoading = true
             instance.confirmButtonText = '删除中...'
             try {
-              const result = await deleteLocalFiles(paths)
+              const result = await deleteLocalFiles(paths, token)
               done()
               if (result.failed_paths.length > 0) {
                 ElMessage.warning(`成功删除 ${result.deleted_count} 个，失败 ${result.failed_paths.length} 个`)
@@ -431,6 +456,8 @@ async function handleBatchDelete() {
               await refreshFileList()
             } catch (error: any) {
               done()
+              deletionToken.value = ''
+              deletionHint.value = '请刷新列表后重新选择'
               ElMessage.error(error.message || '删除失败')
             } finally {
               instance.confirmButtonLoading = false

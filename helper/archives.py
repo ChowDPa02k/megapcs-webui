@@ -183,7 +183,7 @@ def seven_zip(path, name, password, output):
     return entries
 
 
-def archive(path, password, extracting, folder, validate):
+def archive(path, password, extracting, folder, validate, record=None):
     parts = volumes(path)
     for part in parts:
         validate(part)
@@ -209,6 +209,8 @@ def archive(path, password, extracting, folder, validate):
             entries = write_stream(parts, codec, container, name, output, created)
         else:
             entries = seven_zip(path, name, password, output)
+        if extracting:
+            record(output, entries)
         completed = True
         return {"count": len(entries)} if extracting else {"entries": entries}
     except libarchive.ArchiveError:

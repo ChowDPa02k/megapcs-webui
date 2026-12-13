@@ -14,6 +14,7 @@ vi.mock('@/utils/responsive', () => ({
 vi.mock('@/api/localFiles', () => ({
   listLocalFiles: vi.fn(),
   deleteLocalFiles: vi.fn(),
+  checkLocalDeletion: vi.fn(),
 }))
 
 function makeEntry(overrides: Record<string, unknown> = {}) {
@@ -70,6 +71,8 @@ async function clickCardCheckbox(wrapper: Awaited<ReturnType<typeof mount>>, nam
 describe('LocalFilesView 移动端多选', () => {
   beforeEach(async () => {
     responsive.isMobile = true
+    const { checkLocalDeletion } = await import('@/api/localFiles')
+    vi.mocked(checkLocalDeletion).mockReset().mockResolvedValue('verified')
     const { listLocalFiles } = await import('@/api/localFiles')
     vi.mocked(listLocalFiles).mockReset()
     vi.mocked(listLocalFiles).mockResolvedValue({
@@ -154,6 +157,27 @@ describe('LocalFilesView 移动端多选', () => {
     expect(wrapper.vm.selectedFiles).toHaveLength(0)
     expect(wrapper.find('.mobile-batch-bar').exists()).toBe(false)
 
+    wrapper.unmount()
+  })
+
+  it('未核验、混合选择或 helper 离线时禁止删除，迟到的成功响应不能解锁', async () => {
+    const { checkLocalDeletion } = await import('@/api/localFiles')
+    let release!: (token: string) => void
+    vi.mocked(checkLocalDeletion)
+      .mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+      .mockRejectedValueOnce(new Error('来源不明'))
+      .mockRejectedValueOnce(new Error('离线'))
+    const wrapper = await mountView()
+    const disabled = () => wrapper.find('.mobile-batch-bar__delete').attributes('disabled')
+    await clickCardCheckbox(wrapper, movie.name)
+    expect(disabled()).toBeDefined()
+    await clickCardCheckbox(wrapper, doc.name)
+    release('old')
+    await flushPromises()
+    expect(disabled()).toBeDefined()
+    await clickCardCheckbox(wrapper, doc.name)
+    await flushPromises()
+    expect(disabled()).toBeDefined()
     wrapper.unmount()
   })
 

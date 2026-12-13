@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { helper } from './helper'
 import type { ApiResponse, FileEntry, ListDirectoryResponse, SortField, SortOrder } from './filesystem'
 
 const WEB_AUTH_ACCESS_TOKEN_KEY = 'web_auth_access_token'
@@ -44,14 +45,11 @@ export async function listLocalFiles(
     return response.data.data
 }
 
-export async function deleteLocalFiles(paths: string[]): Promise<DeleteLocalFilesData> {
-    const response = await apiClient.post<ApiResponse<DeleteLocalFilesData>>('/local-files/delete', {
-        paths
-    })
+export async function checkLocalDeletion(paths: string[]): Promise<string> {
+    const { token } = await helper('delete-check', { paths })
+    return typeof token === 'string' ? token : ''
+}
 
-    if (response.data.code !== 0 || !response.data.data) {
-        throw new Error(response.data.message || '删除本地文件失败')
-    }
-
-    return response.data.data
+export async function deleteLocalFiles(paths: string[], token: string): Promise<DeleteLocalFilesData> {
+    return helper('delete', { paths, token })
 }

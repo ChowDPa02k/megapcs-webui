@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -26,6 +27,7 @@ class Operations(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+        self.enterContext(patch.object(server.deletion, "DATABASE", self.root / "receipts.db"))
         self.client = server.app.test_client()
         self.tasks = []
         self.archive = self.root / "test.zip"
@@ -39,7 +41,7 @@ class Operations(unittest.TestCase):
             self.enterContext(patch.object(server, "move", os.rename))
 
     def record(self, path):
-        self.tasks.append(dict(local_path=str(path), total_size=path.stat().st_size,
+        self.tasks.append(dict(id=str(len(self.tasks)), completed_at=int(time.time()), local_path=str(path), total_size=path.stat().st_size,
                                status="completed", sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
 
     def post(self, action, *paths, **params):
@@ -152,7 +154,7 @@ class Operations(unittest.TestCase):
             self.assertEqual(self.post("preview", first).json["entries"], ["folder/example.zip"])
             self.assertEqual(self.post("extract", first).status_code, 200)
         self.assertEqual((self.root / "folder/example.zip").read_bytes(), self.archive.read_bytes())
-        self.assertEqual(set(self.root.iterdir()), {first, second, self.archive, self.root / "folder"})
+        self.assertEqual(set(self.root.iterdir()), {first, second, self.archive, self.root / "folder", self.root / "receipts.db"})
 
     def test_direct_tar_conflict(self):
         import tarfile
@@ -189,3 +191,70 @@ class Operations(unittest.TestCase):
             result = self.post("extract", source, folder=ext[1:])
             self.assertEqual(result.status_code, 200, (ext, result.json))
             self.assertEqual((self.root / ext[1:] / "file.zip").read_bytes(), self.archive.read_bytes())
+
+    def test_delete_requires_complete_selection_and_live_records(self):
+        private = self.root / "private.txt"
+        private.write_text("keep")
+        self.assertEqual(self.post("delete-check", self.archive, private).status_code, 400)
+        token = self.post("delete-check", self.archive).json["token"]
+        for paths in ((self.root,), (private,), (self.archive, private)):
+            self.assertEqual(self.post("delete", *paths, token=token).status_code, 400)
+        self.tasks.clear()
+        self.assertEqual(self.post("delete", self.archive, token=token).status_code, 400)
+        self.assertTrue(self.archive.exists())
+        self.assertTrue(private.exists())
+
+    def test_delete_extraction_and_mixed_directory(self):
+        self.assertEqual(self.post("extract", self.archive, folder="out").status_code, 200)
+        out = self.root / "out"
+        token = self.post("delete-check", out).json["token"]
+        private = out / "dir/private"
+        private.write_text("keep")
+        self.assertEqual(self.post("delete", out, token=token).status_code, 400)
+        self.assertEqual(self.post("delete-check", out).status_code, 400)
+        self.assertEqual(private.read_text(), "keep")
+        self.assertTrue((out / "dir/file").exists())
+        private.unlink()
+        token = self.post("delete-check", out, self.archive).json["token"]
+        self.assertEqual(self.post("delete", out, self.archive, token=token).json["deleted_count"], 2)
+        self.assertFalse(out.exists())
+        self.assertFalse(self.archive.exists())
+
+    def test_replaced_extraction(self):
+        self.assertEqual(self.post("extract", self.archive).status_code, 200)
+        file = self.root / "dir/file"
+        token = self.post("delete-check", file).json["token"]
+        replacement = self.root / "new"
+        replacement.write_bytes(b"no")
+        replacement.replace(file)
+        self.assertEqual(self.post("delete-check", file).status_code, 400)
+        self.assertEqual(self.post("delete", file, token=token).status_code, 400)
+        self.assertEqual(file.read_bytes(), b"no")
+
+    def test_delete_rejects_links_stale_records_and_changed_selection(self):
+        check = self.post("delete-check", self.archive)
+        self.assertEqual(check.status_code, 200)
+        link = self.root / "fake"
+        link.symlink_to(self.archive)
+        self.assertEqual(self.post("delete-check", link).status_code, 400)
+        link.unlink()
+        os.link(self.archive, link)
+        self.assertEqual(self.post("delete-check", self.archive).status_code, 400)
+        link.unlink()
+        self.tasks[0]["completed_at"] = int(time.time()) - 3600
+        self.assertEqual(self.post("delete-check", self.archive).status_code, 400)
+        self.assertTrue(self.archive.exists())
+
+    def test_deletion_checks_hash_and_token(self):
+        token = self.post("delete-check", self.archive).json["token"]
+        self.assertEqual(self.post("delete", self.archive, token="wrong").status_code, 400)
+        self.tasks[0]["sha256"] = "bad"
+        self.assertEqual(self.post("delete", self.archive, token=token).status_code, 400)
+        self.assertTrue(self.archive.exists())
+
+    def test_delete_renamed_download(self):
+        self.assertEqual(self.post("rename", self.archive, names={str(self.archive): "new.zip"}).status_code, 200)
+        path = self.root / "new.zip"
+        token = self.post("delete-check", path).json["token"]
+        self.assertEqual(self.post("delete", path, token=token).status_code, 200)
+        self.assertFalse(path.exists())

@@ -36,6 +36,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      '^(/ws)?/api/v1/local-files/': {
+        target: 'http://127.0.0.1:18888',
+        bypass: () => false
+      },
       '/helper': { target: process.env.HELPER_URL || 'http://127.0.0.1:18889' },
       '/api': {
         target: 'http://127.0.0.1:18888',

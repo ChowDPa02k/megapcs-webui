@@ -13,6 +13,8 @@ watch(plugin, values => {
 interface Results {
   status: { version: string }
   eligible: { files: Record<string, boolean> }
+  'delete-check': { token: string }
+  delete: { deleted_count: number, failed_paths: string[] }
   plan: { paths: string[] }
   preview: { entries: string[] }
   rename: { count: number }
@@ -23,7 +25,7 @@ export async function helper<K extends keyof Results>(action: K, data = {}): Pro
   const token = localStorage.getItem('web_auth_access_token')
   try {
     const response = await axios.post('/helper/' + action, data, {
-      timeout: ['extract', 'rename'].includes(action) ? 7200000 : 60000,
+      timeout: ['extract', 'rename', 'delete'].includes(action) ? 7200000 : 60000,
       headers: token ? { Authorization: 'Bearer ' + token } : {},
     })
     if (typeof response.data !== 'object' || !response.data) throw new Error()
