@@ -1,0 +1,14 @@
+pub const DEFAULT_WEBHOOK_BODY_TEMPLATE: &str = r#"{
+  "event": "{{event}}",
+  "title": "{{title}}",
+  "message": "{{message}}",
+  "level": "{{level}}",
+  "name": "{{name}}",
+  "task_id": "{{task_id}}",
+  "account_uid": "{{account_uid}}",
+  "time": "{{time}}",
+  "timestamp": {{timestamp}},
+  "files": "{{files}}"
+}"#;
+pub const DEFAULT_SHARE_SYNC_FILE_LIST_LIMIT: u32 = 5;
+pub const MAX_SHARE_SYNC_FILE_LIST_LIMIT: u32 = 50;

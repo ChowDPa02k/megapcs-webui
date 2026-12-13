@@ -1,0 +1,8 @@
+#!/bin/sh
+# Sourced by the nginx entrypoint before its template expansion.
+: "${BACKEND_URL:?Set BACKEND_URL to the backend HTTP(S) origin}"
+export BACKEND_URL="${BACKEND_URL%/}"
+if ! printf '%s\n' "$BACKEND_URL" | grep -Eq '^https?://([[:alnum:]_.-]+|\[[[:xdigit:]:]+\])(:[0-9]+)?$'; then
+    echo 'BACKEND_URL must be an HTTP(S) origin without a path' >&2
+    exit 1
+fi

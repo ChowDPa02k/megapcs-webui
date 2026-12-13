@@ -1,0 +1,9 @@
+*
+!package*.json
+!src/
+!public/
+!index.html
+!tsconfig.json
+!vite.config.ts
+!nginx.conf.template
+!15-backend-url.envsh
