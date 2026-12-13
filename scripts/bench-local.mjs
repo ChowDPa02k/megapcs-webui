@@ -32,7 +32,6 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 800 } })
     page.on('pageerror', error => console.error(error.message))
     await page.addInitScript(() => {
-      localStorage.setItem('helper.enabled', 'true')
       window.longest = 0
       new PerformanceObserver(list => {
         for (const task of list.getEntries()) window.longest = Math.max(window.longest, task.duration)
@@ -49,6 +48,9 @@ try {
       })
       return route.fulfill({ json: { code: 0, data: { entries, total, hasMore: offset < 999, page: offset, currentPath: '/downloads' } } })
     })
+    await page.route('**/helper/status', route => route.fulfill({
+      json: { version: '0.3.0', settings: { enabled: true, archive: true, rename: true } }
+    }))
     await page.route('**/helper/eligible', route => route.fulfill({
       json: { files: Object.fromEntries(route.request().postDataJSON().paths.map(path => [path, true])) }
     }))

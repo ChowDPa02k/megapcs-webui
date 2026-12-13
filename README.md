@@ -68,7 +68,9 @@ services:
 
 ## 启用本地文件插件
 
-在仓库根目录运行 `docker compose up -d --build`。打开「设置 → 插件」，启用插件并确认页面显示已连接和版本号。可以分别关闭「本地解压」和「文件重命名」。这些开关只控制当前浏览器的界面，插件总开关默认关闭。
+在仓库根目录运行 `docker compose up -d --build`。打开「设置 → 插件」，启用插件并确认页面显示已连接和版本号。可以分别关闭「本地解压」和「文件重命名」。总开关默认关闭。三个开关对连接同一 helper 实例的所有用户生效。关闭某项功能后，helper 立即拒绝该功能的新请求。已打开的「设置」和「本地文件」页面每 15 秒同步一次，切回标签页时也会刷新。
+
+helper 将开关保存到 `/app/config/helper.json`。请确保后端运行用户可写入 `/app/config`，并保留该挂载目录。升级到 helper 0.3.0 时，浏览器中的旧开关不会导入全局配置。请在「设置 → 插件」重新启用所需功能。
 
 - helper 通过 Docker 套接字查找同一 Compose 项目的 `backend` 容器，随后切换到后端的非 root UID 和 GID。请确认该用户可以写入 `/app/downloads` 和 `/app/logs`。日志名为 `helper.YYYY-MM-DD-HHMMSS.log`。
 - helper 默认在容器内监听 `18889`。修改 `HELPER_PORT` 后，示例中的 WebUI 会同步调整 `HELPER_URL`。单独部署 WebUI 时，请将 `HELPER_URL` 设为 WebUI 容器可以访问的地址，例如 `http://helper:18889`。

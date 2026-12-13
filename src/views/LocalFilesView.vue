@@ -198,7 +198,8 @@ import PageToolbar from '@/components/PageToolbar.vue'
 import FileContextMenu from '@/components/FileContextMenu.vue'
 import ArchiveDrawer from '@/components/local/ArchiveDrawer.vue'
 import RenameDialog from '@/components/local/RenameDialog.vue'
-import { helper, plugin } from '@/api/helper'
+import { helper } from '@/api/helper'
+import { usePlugin } from '@/composables/usePlugin'
 import { ref, onMounted, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listLocalFiles, checkLocalDeletion, deleteLocalFiles, type FileEntry, type SortField, type SortOrder } from '@/api/localFiles'
@@ -330,6 +331,7 @@ function goUp() {
   if (depth) navigateToDir(depth === 1 ? rootPath.value : getPathUpTo(depth - 2))
 }
 
+const { plugin } = usePlugin()
 const canArchive = computed(() => plugin.enabled && plugin.archive)
 const canRename = computed(() => plugin.enabled && plugin.rename)
 const drawer = ref<InstanceType<typeof ArchiveDrawer>>()

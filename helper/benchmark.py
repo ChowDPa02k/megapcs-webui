@@ -13,6 +13,8 @@ COUNT = 100_000
 
 def measure(root, action):
     import server
+    server.SETTINGS = root / "helper.json"
+    server.update_settings({"enabled": True})
     server.deletion.DATABASE = root / "bench.sqlite"
     folder = root / "files"
     archive = root / "large.zip"

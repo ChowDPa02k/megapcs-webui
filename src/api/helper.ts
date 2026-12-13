@@ -1,17 +1,19 @@
 import axios from 'axios'
-import { reactive, watch } from 'vue'
 
-export const plugin = reactive({
-  enabled: localStorage.getItem('helper.enabled') === 'true',
-  archive: localStorage.getItem('helper.archive') !== 'false',
-  rename: localStorage.getItem('helper.rename') !== 'false',
-})
-watch(plugin, values => {
-  for (const [key, value] of Object.entries(values)) localStorage.setItem('helper.' + key, String(value))
-})
+export interface PluginSettings {
+  enabled: boolean
+  archive: boolean
+  rename: boolean
+}
+
+interface PluginStatus {
+  version: string
+  settings: PluginSettings
+}
 
 interface Results {
-  status: { version: string }
+  status: PluginStatus
+  settings: PluginStatus
   eligible: { files: Record<string, boolean> }
   'delete-check': { token: string }
   delete: { deleted_count: number, failed_paths: string[] }

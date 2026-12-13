@@ -1,10 +1,12 @@
 import ctypes
 import hashlib
+import json
 import logging
 import os
 import re
 import socket
 import sqlite3
+import tempfile
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -124,10 +126,52 @@ def publish(moves):
         raise
 
 
+SETTINGS = Path("/app/config/helper.json")
+DEFAULTS = {"enabled": False, "archive": True, "rename": True}
+settings_lock = threading.Lock()
+
+
+def read_settings():
+    try:
+        values = json.loads(SETTINGS.read_text(encoding="utf8"))
+    except FileNotFoundError:
+        return DEFAULTS.copy()
+    except json.JSONDecodeError:
+        raise ValueError("helper.json 格式错误")
+    require(isinstance(values, dict) and values.keys() == DEFAULTS.keys()
+            and all(type(v) is bool for v in values.values()), "helper.json 配置无效")
+    return values
+
+
+def update_settings(patch):
+    require(isinstance(patch, dict) and patch and patch.keys() <= DEFAULTS.keys()
+            and all(type(v) is bool for v in patch.values()), "插件开关配置无效")
+    with settings_lock:
+        values = read_settings() | patch
+        with tempfile.NamedTemporaryFile(dir=SETTINGS.parent, delete=False) as temp:
+            try:
+                temp.write((json.dumps(values, indent=2) + "\n").encode())
+                temp.flush()
+                os.fsync(temp.fileno())
+                os.replace(temp.name, SETTINGS)
+            finally:
+                Path(temp.name).unlink(missing_ok=True)
+        return values
+
+
 def execute(action, body):
-    if action == "status":
-        records()
-        return {"version": "0.2.0"}
+    if action in ("status", "settings"):
+        # Authenticate against a lightweight protected endpoint without listing downloads.
+        upstream("/proxy/status")
+        settings = update_settings(body) if action == "settings" else read_settings()
+        return {"version": "0.3.0", "settings": settings}
+    if action not in ("delete-check", "delete"):
+        settings = read_settings()
+        require(settings["enabled"], "插件已关闭")
+        if action in ("preview", "extract"):
+            require(settings["archive"], "本地解压已关闭")
+        if action in ("plan", "rename"):
+            require(settings["rename"], "文件重命名已关闭")
     root, tasks = records()
     require(isinstance(body, dict) and isinstance(body.get("paths"), list), "无效的文件列表")
     require(len(body["paths"]) <= (500 if action == "eligible" else 10000), "所选文件过多")
@@ -146,7 +190,7 @@ def execute(action, body):
             try:
                 checked(path, root, tasks)
                 result[str(path)] = False
-                if is_archive(path):
+                if settings["archive"] and is_archive(path):
                     for part in volumes(path, index):
                         checked(part, root, tasks)
                     result[str(path)] = True

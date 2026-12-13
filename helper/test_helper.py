@@ -28,6 +28,8 @@ class Operations(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
         self.enterContext(patch.object(server.deletion, "DATABASE", self.root / "receipts.db"))
+        self.enterContext(patch.object(server, "SETTINGS", self.root / "helper.json"))
+        server.update_settings({"enabled": True})
         self.client = server.app.test_client()
         self.tasks = []
         self.archive = self.root / "test.zip"
@@ -154,7 +156,7 @@ class Operations(unittest.TestCase):
             self.assertEqual(self.post("preview", first).json["entries"], ["folder/example.zip"])
             self.assertEqual(self.post("extract", first).status_code, 200)
         self.assertEqual((self.root / "folder/example.zip").read_bytes(), self.archive.read_bytes())
-        self.assertEqual(set(self.root.iterdir()), {first, second, self.archive, self.root / "folder", self.root / "receipts.db"})
+        self.assertEqual(set(self.root.iterdir()), {first, second, self.archive, self.root / "folder", self.root / "receipts.db", server.SETTINGS})
 
     def test_direct_tar_conflict(self):
         import tarfile
@@ -290,3 +292,26 @@ class Operations(unittest.TestCase):
             self.assertEqual(scan.call_count, 1)
             self.assertFalse(files[str(paths[1])])
             self.assertTrue(files[str(paths[2])])
+
+    def test_global_settings(self):
+        server.SETTINGS.unlink()
+        other = server.app.test_client()
+        self.assertEqual(other.post("/helper/status", json={}).json["settings"], server.DEFAULTS)
+        self.assertEqual(self.post("preview", self.archive).status_code, 400)
+        self.assertEqual(self.post("delete-check", self.archive).status_code, 200)
+        self.client.post("/helper/settings", json={"enabled": True})
+        other.post("/helper/settings", json={"rename": False})
+        self.assertEqual(self.post("plan", self.archive).status_code, 400)
+        self.assertEqual(self.post("preview", self.archive).status_code, 200)
+        self.client.post("/helper/settings", json={"archive": False})
+        self.assertEqual(self.post("extract", self.archive).status_code, 400)
+        self.assertEqual(other.post("/helper/status", json={}).json["settings"],
+                         {"enabled": True, "rename": False, "archive": False})
+
+    def test_settings_reject_invalid_or_unauthenticated_writes(self):
+        before = server.SETTINGS.read_bytes()
+        for patch_data in ({"enabled": "false"}, {"unknown": True}, {"enabled": 1}):
+            self.assertEqual(self.client.post("/helper/settings", json=patch_data).status_code, 400)
+        with patch.object(server, "upstream", side_effect=server.requests.HTTPError):
+            self.assertEqual(self.client.post("/helper/settings", json={"enabled": False}).status_code, 403)
+        self.assertEqual(server.SETTINGS.read_bytes(), before)

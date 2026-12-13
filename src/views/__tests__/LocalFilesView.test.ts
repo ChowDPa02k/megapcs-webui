@@ -70,6 +70,9 @@ async function clickCardCheckbox(wrapper: Awaited<ReturnType<typeof mount>>, nam
 
 describe('LocalFilesView 移动端多选', () => {
   beforeEach(async () => {
+    vi.spyOn(pluginApi, 'helper').mockResolvedValue({
+      version: '0.3.0', settings: { enabled: false, archive: true, rename: true },
+    })
     responsive.isMobile = true
     const { checkLocalDeletion } = await import('@/api/localFiles')
     vi.mocked(checkLocalDeletion).mockReset().mockResolvedValue('verified')
@@ -88,6 +91,7 @@ describe('LocalFilesView 移动端多选', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     document.body.innerHTML = ''
   })
 
@@ -223,9 +227,9 @@ describe('LocalFilesView 移动端多选', () => {
 
   it('仅预览获准的压缩包，混合选择禁用重命名', async () => {
     const api = vi.spyOn(pluginApi, 'helper')
+      .mockResolvedValueOnce({ version: '0.3.0', settings: { enabled: true, archive: true, rename: true } })
       .mockResolvedValueOnce({ files: { [movie.path]: true } })
       .mockResolvedValueOnce({ entries: ['dir/item.txt'] })
-    pluginApi.plugin.enabled = true
     const wrapper = await mountView()
     try {
       await clickCardCheckbox(wrapper, movie.name)
@@ -234,14 +238,13 @@ describe('LocalFilesView 移动端多选', () => {
       await clickCardCheckbox(wrapper, doc.name)
       expect(rename().attributes('disabled')).toBeDefined()
       await cardByName(wrapper, doc.name).trigger('click')
-      expect(api).toHaveBeenCalledTimes(1)
+      expect(api).toHaveBeenCalledTimes(2)
       await cardByName(wrapper, movie.name).trigger('click')
       await flushPromises()
       expect(api).toHaveBeenLastCalledWith('preview', { paths: [movie.path], password: '' })
     } finally {
       wrapper.unmount()
       api.mockRestore()
-      pluginApi.plugin.enabled = false
     }
   })
 
