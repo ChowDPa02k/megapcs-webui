@@ -76,6 +76,15 @@ body {
 
 .el-table .el-table__body td.el-table__cell { padding-block: var(--drive-table-cell-padding); }
 
+// Highlight immediately and fade out when the pointer leaves.
+.files-container > .file-list > .el-table .el-table__body tr {
+  > td.el-table__cell { transition: none; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &:not(:hover) > td.el-table__cell { transition: background-color 80ms ease-out; }
+  }
+}
+
 .el-button--primary:not(.is-plain, .is-link, .is-text) {
   --el-button-bg-color: var(--drive-action-primary);
   --el-button-border-color: var(--drive-action-primary);
