@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { defineComponent, h, markRaw, nextTick, ref } from 'vue'
 import ElementPlus from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FilesView from '../FilesView.vue'
@@ -317,6 +317,47 @@ describe('FilesView 右键菜单', () => {
   function contextEvent() {
     return new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 60 })
   }
+
+  it('上级目录固定在首行，不参与文件操作，搜索时隐藏', async ({ onTestFinished }) => {
+    // Keep happy-dom's private observer fields out of Vue's reactive proxy.
+    vi.stubGlobal('MutationObserver', class extends MutationObserver {
+      constructor(callback: MutationCallback) {
+        super(callback)
+        markRaw(this)
+      }
+    })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const wrapper = mount(FilesView, {
+      global: {
+        plugins: [ElementPlus],
+        stubs: { FilePickerModal: true, TransferDialog: true, ShareDialog: true,
+          ShareDirectDownloadDialog: true, NetdiskFolderPickerModal: true },
+      },
+    })
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      currentDir: string
+      fileList: ReturnType<typeof makeFile>[]
+      isSearchMode: boolean
+    }
+    expect(wrapper.get('.parent-link').attributes('disabled')).toBeDefined()
+    vm.currentDir = '/docs/sub'
+    vm.fileList = [makeFile()]
+    await flushPromises()
+    const first = wrapper.get('tbody tr')
+    expect(first.get('.parent-link').text()).toContain('.. /')
+    expect(first.get('input[type=checkbox]').attributes('disabled')).toBeDefined()
+    expect(first.find('.row-action-trigger').exists()).toBe(false)
+    await first.trigger('contextmenu')
+    expect(menuItems()).toHaveLength(0)
+    await first.trigger('click')
+    await flushPromises()
+    expect(vm.currentDir).toBe('/docs')
+    vm.isSearchMode = true
+    await nextTick()
+    expect(wrapper.find('.parent-link').exists()).toBe(false)
+    wrapper.unmount()
+  })
 
   it('空白处右键显示目录级菜单，并阻止浏览器原生菜单', async () => {
     const wrapper = mountFilesView()

@@ -72,10 +72,7 @@
         <el-table-column type="selection" width="55" :selectable="isSelectable" />
         <el-table-column label="文件名" min-width="400" prop="name" sortable="custom">
           <template #default="{ row }">
-            <button v-if="row === parentRow" class="parent-link" type="button" :disabled="!pathParts.length"
-                    aria-label="返回上级目录" @click.stop="goUp">
-              <el-icon><Top /></el-icon>../
-            </button>
+            <ParentDirectoryLink v-if="row === parentRow" :disabled="!pathParts.length" @navigate="goUp" />
             <div v-else class="file-name">
               <el-icon :size="20" class="file-icon">
                 <Folder v-if="row.entryType === 'directory'"/>
@@ -102,9 +99,7 @@
 
       <!-- 移动端卡片视图 -->
       <div v-else class="mobile-file-list" v-loading="loading">
-        <button class="parent-link" type="button" :disabled="!pathParts.length" aria-label="返回上级目录" @click="goUp">
-          <el-icon><Top /></el-icon>../
-        </button>
+        <ParentDirectoryLink :disabled="!pathParts.length" @navigate="goUp" />
         <div
             v-for="item in fileList"
             :key="item.id"
@@ -178,7 +173,7 @@
 
 <script setup lang="ts">
 import type { TableInstance } from 'element-plus'
-import { Top } from '@element-plus/icons-vue'
+import ParentDirectoryLink, { parentRow } from '@/components/ParentDirectoryLink.vue'
 import SelectionBar from '@/components/SelectionBar.vue'
 import PageToolbar from '@/components/PageToolbar.vue'
 import { ref, onMounted, computed } from 'vue'
@@ -193,9 +188,8 @@ const loading = ref(false)
 const loadingMore = ref(false)
 const fileList = ref<FileEntry[]>([])
 // 返回项仅用于表格展示，不加入分页数据和批量操作。
-const parentRow = Object.freeze({ id: '..', name: '../', entryType: 'directory' as const })
 const tableRows = computed(() => [parentRow, ...fileList.value])
-const isSelectable = (row: FileEntry | typeof parentRow) => row !== parentRow
+const isSelectable = (row: FileEntry | typeof parentRow): row is FileEntry => row !== parentRow
 const currentPath = ref('')
 const rootPath = ref('')
 const currentPage = ref(0)
@@ -302,8 +296,8 @@ function goUp() {
   if (depth) navigateToDir(depth === 1 ? rootPath.value : getPathUpTo(depth - 2))
 }
 
-function handleRowClick(row: FileEntry) {
-  if (row === parentRow) return goUp()
+function handleRowClick(row: FileEntry | typeof parentRow) {
+  if (!isSelectable(row)) return goUp()
   if (row.entryType === 'directory') {
     navigateToDir(row.path)
   }
@@ -311,8 +305,8 @@ function handleRowClick(row: FileEntry) {
 
 const fileTableRef = ref<TableInstance>()
 
-function getRowClassName({ row }: { row: FileEntry }) {
-  if (row === parentRow) return 'parent-row'
+function getRowClassName({ row }: { row: FileEntry | typeof parentRow }) {
+  if (!isSelectable(row)) return 'parent-row'
   return [row.entryType === 'directory' && 'directory-row', isFileSelected(row) && 'is-drive-selected'].filter(Boolean).join(' ')
 }
 
@@ -450,21 +444,7 @@ export { Folder, Document, Refresh, HomeFilled, Loading, Delete } from '@element
   font-size: 14px;
 }
 
-.parent-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 28px;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  &:disabled { color: var(--el-text-color-disabled); cursor: default; }
-}
 :deep(.parent-row .el-checkbox) { visibility: hidden; }
-.mobile-file-list .parent-link { min-height: 44px; padding-inline: 12px; }
 
 .file-name {
   display: flex;

@@ -128,7 +128,7 @@ describe('LocalFilesView 移动端多选', () => {
 
     expect(listLocalFiles).toHaveBeenCalled()
     expect(vi.mocked(listLocalFiles).mock.calls[0][0]).toBe('/downloads/剧集')
-    expect(wrapper.get('.parent-link').text()).toContain('../')
+    expect(wrapper.get('.parent-link').text()).toContain('.. /')
     await wrapper.get('.parent-link').trigger('click')
     expect(vi.mocked(listLocalFiles).mock.calls[1][0]).toBe('/downloads')
     // @ts-expect-error setup 内部状态

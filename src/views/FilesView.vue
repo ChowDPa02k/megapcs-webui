@@ -206,7 +206,7 @@
           v-if="!isMobile"
           ref="fileTableRef"
           v-loading="loading"
-          :data="fileList"
+          :data="tableRows"
           style="width: 100%"
           @row-click="handleRowClick"
           @row-contextmenu="handleRowContextMenu"
@@ -215,10 +215,11 @@
           :default-sort="{ prop: 'server_filename', order: 'ascending' }"
           :row-class-name="getRowClassName"
       >
-        <el-table-column type="selection" width="55" />
+        <el-table-column type="selection" width="55" :selectable="isSelectable" />
         <el-table-column label="文件名" min-width="220" prop="server_filename" sortable="custom">
           <template #default="{ row }">
-            <div class="file-name" :title="(row.is_encrypted || row.is_encrypted_folder) ? `加密${row.isdir === 1 ? '文件夹' : '文件'}: ${row.server_filename}` : ''">
+            <ParentDirectoryLink v-if="row === parentRow" :disabled="!pathParts.length" @navigate="goUp" />
+            <div v-else class="file-name" :title="(row.is_encrypted || row.is_encrypted_folder) ? `加密${row.isdir === 1 ? '文件夹' : '文件'}: ${row.server_filename}` : ''">
               <el-icon :size="20" class="file-icon" :class="{ 'folder-icon': row.isdir === 1 }">
                 <Folder v-if="row.isdir === 1"/>
                 <Document v-else/>
@@ -234,19 +235,19 @@
         <el-table-column label="大小" width="120" prop="size" sortable="custom">
           <template #default="{ row }">
             <span v-if="row.isdir === 0">{{ formatFileSize(row.size) }}</span>
-            <span v-else>-</span>
+            <span v-else-if="row !== parentRow">-</span>
           </template>
         </el-table-column>
 
         <el-table-column label="修改时间" width="180" prop="server_mtime" sortable="custom">
           <template #default="{ row }">
-            {{ formatTime(row.server_mtime) }}
+            {{ row === parentRow ? '' : formatTime(row.server_mtime) }}
           </template>
         </el-table-column>
 
         <el-table-column label="操作" width="72" align="center">
           <template #default="{ row }">
-            <el-button text size="small" class="row-action-trigger" :aria-label="row.server_filename + '的操作'"
+            <el-button v-if="row !== parentRow" text size="small" class="row-action-trigger" :aria-label="row.server_filename + '的操作'"
                        @click.stop="handleCardMoreClick($event, row)">
               <el-icon><MoreFilled /></el-icon>
             </el-button>
@@ -256,6 +257,7 @@
 
       <!-- 移动端卡片视图 -->
       <div v-else class="mobile-file-list" v-loading="loading">
+        <ParentDirectoryLink v-if="!isSearchMode" :disabled="!pathParts.length" @navigate="goUp" />
         <div
             v-for="item in fileList"
             :key="item.fs_id"
@@ -582,6 +584,7 @@ import {
   type FileSortOrder,
 } from '@/api/file'
 import NetdiskFolderPickerModal from '@/components/NetdiskFolderPickerModal.vue'
+import ParentDirectoryLink, { parentRow } from '@/components/ParentDirectoryLink.vue'
 import FileContextMenu, {type ContextMenuItem} from '@/components/FileContextMenu.vue'
 import FileConflictDialog, {type ConflictChoice, type ConflictEntry} from '@/components/FileConflictDialog.vue'
 import CrossAccountTransferDialog from '@/components/CrossAccountTransferDialog.vue'
@@ -886,8 +889,17 @@ function refreshFileList() {
   loadFiles(currentDir.value)
 }
 
+type TableRow = FileItem | typeof parentRow
+const isSelectable = (row: TableRow): row is FileItem => row !== parentRow
+const tableRows = computed(() => isSearchMode.value ? fileList.value : [parentRow, ...fileList.value])
+
+function goUp() {
+  if (pathParts.value.length && !isSearchMode.value) navigateToDir(dirname(currentDir.value))
+}
+
 // 行点击事件
-function handleRowClick(row: FileItem) {
+function handleRowClick(row: TableRow) {
+  if (!isSelectable(row)) return goUp()
   if (row.isdir === 1) {
     // 进入目录
     navigateToDir(row.path)
@@ -895,7 +907,8 @@ function handleRowClick(row: FileItem) {
 }
 
 // 行样式
-function getRowClassName({row}: { row: FileItem }) {
+function getRowClassName({row}: { row: TableRow }) {
+  if (!isSelectable(row)) return 'parent-row'
   const classes: string[] = []
   if (selectedFiles.value.some(file => file.fs_id === row.fs_id)) classes.push('is-drive-selected')
   if (row.isdir === 1) classes.push('directory-row')
@@ -1213,7 +1226,7 @@ async function loadDownloadConfig() {
 
 // 处理表格选择变化
 function handleSelectionChange(selection: FileItem[]) {
-  selectedFiles.value = selection
+  selectedFiles.value = selection.filter(isSelectable)
 }
 
 function isFileSelected(item: FileItem): boolean {
@@ -2224,8 +2237,9 @@ function openContextMenu(x: number, y: number, targets: FileItem[]) {
 }
 
 /** PC 表格行右键：与百度网盘网页版一致，右键已选中的行作用于整个选区，否则改为只选中该行 */
-function handleRowContextMenu(row: FileItem, _column: unknown, event: MouseEvent) {
+function handleRowContextMenu(row: TableRow, _column: unknown, event: MouseEvent) {
   event.preventDefault()
+  if (!isSelectable(row)) return
   const inSelection = selectedFiles.value.some((f) => f.fs_id === row.fs_id)
   if (!inSelection) {
     fileTableRef.value?.clearSelection()
@@ -2574,6 +2588,8 @@ export {Folder, Document, Refresh, HomeFilled, Upload, ArrowDown, FolderAdd, Dow
   0%, 50%, 100% { background-color: var(--el-color-primary-light-9); }
   25%, 75% { background-color: var(--el-color-primary-light-7); }
 }
+
+:deep(.parent-row .el-checkbox) { visibility: hidden; }
 
 :deep(.el-table__row.row-located) > td.el-table__cell,
 .mobile-file-card.row-located {

@@ -227,6 +227,11 @@ describe('FilesView 移动端多选', () => {
     await flushPromises()
     expect(getFileList).toHaveBeenCalled()
     expect(vi.mocked(getFileList).mock.calls[0][0]).toBe('/剧集')
+    expect(wrapper.get('.parent-link').text()).toContain('.. /')
+    await wrapper.get('.parent-link').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(getFileList).mock.calls[1][0]).toBe('/')
+    expect(wrapper.get('.parent-link').attributes('disabled')).toBeDefined()
     // @ts-expect-error setup 内部状态
     expect(wrapper.vm.selectedFiles).toHaveLength(0)
 
