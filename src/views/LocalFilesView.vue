@@ -576,10 +576,6 @@ export { Folder, Document, Refresh, HomeFilled, Loading, Delete } from '@element
 
 :deep(.directory-row) {
   cursor: pointer;
-
-  &:hover {
-    background-color: #f5f7fa;
-  }
 }
 
 :deep(.el-table__row) {

@@ -76,12 +76,29 @@ body {
 
 .el-table .el-table__body td.el-table__cell { padding-block: var(--drive-table-cell-padding); }
 
-// Highlight immediately and fade out when the pointer leaves.
+// Chrome can leave stale pixels when transitioning table cell backgrounds.
 .files-container > .file-list > .el-table .el-table__body tr {
+  --el-table-row-hover-bg-color: transparent;
+
   > td.el-table__cell { transition: none; }
 
-  @media (prefers-reduced-motion: no-preference) {
-    &:not(:hover) > td.el-table__cell { transition: background-color 80ms ease-out; }
+  &:not(.is-drive-selected, .row-located) > td.el-table__cell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--drive-table-hover);
+    opacity: 0;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: opacity 80ms ease-out;
+    }
+  }
+
+  &:hover > td.el-table__cell::before {
+    opacity: 1;
+    transition: none;
   }
 }
 

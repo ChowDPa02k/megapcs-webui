@@ -2577,10 +2577,6 @@ export {Folder, Document, Refresh, HomeFilled, Upload, ArrowDown, FolderAdd, Dow
 
 :deep(.directory-row) {
   cursor: pointer;
-
-  &:hover {
-    background-color: #f5f7fa;
-  }
 }
 
 // 「定位到网盘」目标行：常亮浅底色 + 进入时闪烁两次
